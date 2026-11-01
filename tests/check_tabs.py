@@ -193,6 +193,23 @@ check("вход и профили возвращают на вкладку Colab
       post("/login/reset")[3].get("Location", "").startswith("/colab")
       and post("/profile/nonsense")[3].get("Location", "").startswith("/colab"))
 
+# ── раздел «Готовое»: только целые книги, части к ним не дублируются ────────
+results_dir = app.jobs.results
+results_dir.mkdir(parents=True, exist_ok=True)
+whole = results_dir / "Книга.zip"
+part = results_dir / "Книга-part1.zip"
+orphan = results_dir / "Чужая-part2.zip"
+for path in (whole, part, orphan):
+    path.write_bytes(b"z" * 1024)
+app.chains.create(work / "Книга.epub", "Книга", CHAT, 0.5)
+body = get("/results")
+check("«Готовое» показывает целую книгу и не дублирует её части",
+      "Книга.zip" in body and "Книга-part1.zip" not in body)
+check("и подсказывает, где части", "Архивы частей (1)" in body)
+check("архив части без своей книги в списке остаётся видимым", "Чужая-part2.zip" in body)
+for path in (whole, part, orphan):
+    path.unlink()
+
 failed = [name for name, ok in results if not ok]
 print(f"  (проверок: {len(results)}, не прошло: {len(failed)})")
 sys.exit(1 if failed else 0)

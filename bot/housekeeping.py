@@ -11,6 +11,8 @@
                           а сырьё — гигабайты; сырьё заменённой нарезки («вся книга заново») — сразу;
   /data/jobs/*/secrets.env ключ LLM, не прочитанный заданием, — через час;
   /data/voices/<книга>    пакеты голосов многоголосых книг — последние VOICE_PACKS_KEEP (5) книг;
+  /data/results           архивы частей собранной книги (<книга>-partN.zip) — вместе с сырьём, по сроку
+                          «корзины»: после сборки части не нужны, остаётся только готовая книга;
   /data/results, books    архивы и книги старше срока — удаляются; книги, которые сейчас в работе, —
                           никогда;
   ~/.config/colab-*       журнал CLI colab.log (пишет отладку HTTP при каждом вызове) обрезается до
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import shutil
 import time
 
@@ -33,6 +36,7 @@ JOB_LOG_LIMIT = 2 * 1024 * 1024        # журнал завершённого �
 CLI_LOG_LIMIT = 5 * 1024 * 1024        # colab.log больше 5 МБ — оставляем последний 1 МБ
 CLI_LOG_KEEP = 1024 * 1024
 RAW_DONE_DAYS = 2                      # сырьё частей собранной книги — «корзина» (настройка в админке)
+PART_ARCHIVE = re.compile(r"-part\d+\.zip$", re.IGNORECASE)   # архив одной части: <книга>-part12.zip
 DAY = 24 * 3600
 
 LIVE_JOBS = {"running", "queued", "choice", "splitting", "waiting", "gluing", "held", "paused", "casting",
@@ -101,7 +105,7 @@ def sweep(data: pathlib.Path, config: pathlib.Path, jobs, chains, keep_days: flo
     raw_limit = max(0.0, float(raw_days)) * DAY     # сырьё собранной книги — «корзина» на N дней
     data, config = pathlib.Path(data), pathlib.Path(config)
     done = {"заданий": 0, "журналов обрезано": 0, "книг по частям": 0, "сырья частей": 0,
-            "архивов": 0, "книг": 0, "файлов CLI": 0, "пакетов голосов": 0,
+            "архивов частей": 0, "архивов": 0, "книг": 0, "файлов CLI": 0, "пакетов голосов": 0,
             "брошенных заданий": 0, "повреждённых папок": 0}
 
     # ── задания ──
@@ -168,14 +172,22 @@ def sweep(data: pathlib.Path, config: pathlib.Path, jobs, chains, keep_days: flo
             continue
         if chain.status == "failed":
             in_use.add(pathlib.Path(chain.meta.get("book") or "").name)   # её ещё могут продолжить
-        if chain.status == "done" and raw.exists() and now - moment > raw_limit:
-            # Сырьё собранной книги — как корзина: держим RAW_DONE_DAYS (настройка), чтобы можно было
-            # пересобрать звук (стерео, громкость, музыка) без новой озвучки и без GPU.
-            if _remove(raw):
+        stamp = float(chain.meta.get("finished") or chain.meta.get("created") or 0)
+        if chain.status == "done" and stamp and now - stamp > raw_limit:
+            # Срок «корзины» истёк: сырьё частей и архивы частей больше не нужны — остаётся только
+            # готовая книга. До этого срока звук можно переделать (стерео, громкость, музыка) и
+            # собрать заново без новой озвучки и без GPU.
+            if raw.exists() and _remove(raw):
                 done["сырья частей"] += 1
+            for item in _part_archives(data / "results", pathlib.Path(chain.meta.get("book") or "").stem):
+                if _remove(item):
+                    done["архивов частей"] += 1
         if chain.status == "replaced" and raw.exists():   # книгу начали заново: старое сырьё не нужно
             if _remove(raw):
                 done["сырья частей"] += 1
+            for item in _part_archives(data / "results", pathlib.Path(chain.meta.get("book") or "").stem):
+                if _remove(item):
+                    done["архивов частей"] += 1
     parts_root = data / "parts"
     if parts_root.is_dir():
         known = {str(chain.id) for chain in chains.load()}
@@ -244,6 +256,14 @@ def sweep(data: pathlib.Path, config: pathlib.Path, jobs, chains, keep_days: flo
             done["файлов CLI"] += 1
 
     return [f"{key}: {count}" for key, count in done.items() if count]
+
+
+def _part_archives(folder: pathlib.Path, stem: str) -> list:
+    """Архивы частей одной книги: <книга>-part1.zip, -part2.zip и т. д."""
+    if not stem or not folder.is_dir():
+        return []
+    return [item for item in folder.iterdir()
+            if item.is_file() and item.name.startswith(stem) and PART_ARCHIVE.search(item.name)]
 
 
 def _chain_job_live(jobs, chain) -> bool:

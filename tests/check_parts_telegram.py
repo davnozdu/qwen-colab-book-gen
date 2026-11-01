@@ -518,11 +518,18 @@ shown_chain.meta["job"] = shown_parent.id
 shown_chain.set_parts([{"index": 1, "total": 1, "title": "Показанная собранная — часть 1 из 1",
                         "epub": str(shown_epub), "hours": 0.3}])
 shown_chain.parts[0].update({"status": "done"})
-shown_chain.meta.update({"status": "done", "finished": time.time()})
+archive = work / "Показанная собранная.zip"
+archive.write_bytes(b"PK" + b"0" * 2048)
+shown_parent.meta["result"] = str(archive)
+shown_parent.save()
+shown_chain.meta.update({"status": "done", "finished": time.time(), "final_job": shown_parent.id})
 shown_chain.save()
 body = page.chains_card()
 check("на странице у собранной книги — «собрать заново (только звук)»",
       "собрать заново (только звук)" in body and f"/chain/final/{shown_chain.id}" in body)
+check("и ссылка на собранную книгу — прямо в плашке книги, с размером",
+      "Книга собрана:" in body and "Показанная собранная.zip" in body and "КБ" in body,
+      body[body.find("Книга собрана:"):][:160] if "Книга собрана:" in body else "нет строки")
 
 bad = [name for name, ok in results if not ok]
 print(f"  (проверок: {len(results)})")

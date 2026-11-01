@@ -63,6 +63,22 @@ raw_done = data / "parts" / chain_done.id
 raw_done.mkdir(parents=True)
 (raw_done / "part1.flac").write_bytes(b"x" * 1000)
 
+# Собранная книга три дня назад: в /data/results лежат и готовая книга, и архивы её частей.
+book_ready = books / "Готово.epub"
+book_ready.write_bytes(b"PK")
+chain_ready = chains.create(book_ready, "Готовая книга", "1", 1.5)
+chain_ready.meta.update({"status": "done", "finished": time.time() - 3 * 86400})
+chain_ready.save()
+raw_ready = data / "parts" / chain_ready.id
+raw_ready.mkdir(parents=True)
+(raw_ready / "part1.flac").write_bytes(b"x" * 1000)
+results_dir = data / "results"
+results_dir.mkdir(parents=True, exist_ok=True)
+part_archives = [results_dir / f"Готово-part{index}.zip" for index in (1, 2)]
+book_archive = results_dir / "Готово.zip"
+for item in part_archives + [book_archive]:
+    item.write_bytes(b"PK")
+
 # Собранная вчера книга: сырьё — как корзина на два дня, его ещё можно пересобрать без озвучки.
 chain_fresh = chains.create(old_book, "Собрана вчера", "1", 1.5)
 chain_fresh.meta.update({"status": "done", "finished": time.time() - 86400})
@@ -117,6 +133,11 @@ check("сырьё собранной книги хранится 2 дня по �
       and "сырьё собранной книги 2 дн" in settings_mod.Settings(work / "s.json").summary())
 check("у собранной три дня назад книги сырьё убрано, сама книга в списке осталась",
       chains.by_id(chain_done.id) is not None and not raw_done.exists())
+check("через срок сырьё и архивы частей собранной книги убраны — части после сборки не нужны",
+      not raw_ready.exists() and not any(item.exists() for item in part_archives),
+      str([item.name for item in part_archives if item.exists()]))
+check("а готовая книга на месте: убрали только части",
+      book_archive.exists())
 check("у собранной вчера книги сырьё на месте: книгу ещё можно пересобрать без озвучки",
       chains.by_id(chain_fresh.id) is not None and raw_fresh.exists())
 check("книга по частям в работе и её сырьё не тронуты", chains.by_id(chain_live.id) is not None and raw_live.exists())

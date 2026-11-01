@@ -33,6 +33,8 @@ PER_PAGE = 10                      # строк на страницу во вс�
 MAX_UPLOAD = 200 * 1024 * 1024        # потолок книги со страницы: том не должен умереть от одного файла
 
 # Части книги на странице: тот же набор значков, что в боте, чтобы не искать смысл в словах.
+PART_ARCHIVE = re.compile(r"^(?P<stem>.+)-part\d+\.zip$", re.IGNORECASE)
+
 CHAIN_ICONS = {"queued": "⏳", "running": "▶️", "done": "✅", "failed": "⚠️",
                "held": "⏸", "stopped": "⏹"}
 CHAIN_STATUS = {"queued": "в очереди", "running": "идёт", "done": "готово", "failed": "сбой",
@@ -631,8 +633,21 @@ class WebApp:
             if not rows:
                 rows.append('<tr><td class="muted">нарезка идёт…</td><td></td><td></td></tr>')
             note = ""
+            if chain.status == "done":
+                # Готовая книга — прямо у книги, а не только в «Готовом»: части сюда же и ведут.
+                final = self.jobs.by_id(str(chain.meta.get("final_job") or ""))
+                archive = pathlib.Path(str(final.meta.get("result") or "")) if final is not None else None
+                if archive is not None and archive.name:
+                    size = ""
+                    try:
+                        size = " · " + human_size(archive.stat().st_size)
+                    except OSError:
+                        pass
+                    note += (f'<div class="note" style="margin-top:8px">Книга собрана: '
+                             f'<a href="/result/{urllib.parse.quote(archive.name)}">'
+                             f'{html.escape(archive.name)}</a>{size}</div>')
             if chain.meta.get("note"):
-                note = f'<div class="note" style="margin-top:8px">{html.escape(chain.meta["note"])}</div>'
+                note += f'<div class="note" style="margin-top:8px">{html.escape(chain.meta["note"])}</div>'
             resume = ('<form class="inline" method="post" action="/chain/restart/' + chain.id + '" '
                       "onsubmit=\"return confirm('Начать всю книгу заново: новая нарезка и все части?')\""
                       '><button class="ghost" type="submit" title="Остановить всё по книге и озвучить её '
@@ -1116,6 +1131,18 @@ class WebApp:
         key, page_key = ("bq", "bpage") if kind == "books" else ("rq", "rpage")
         search = self.param(key)
         files = [path for path in list_files(folder) if matches(path.name, search)]
+        parts_note = ""
+        if kind == "results" and self.chains is not None:
+            # Части книги — не отдельные книги: у каждой свой «скачать» в плашке книги на «Сборках».
+            # В «Готовом» держим только целые книги, иначе список из 51 строки прячет саму книгу.
+            stems = {pathlib.Path(chain.meta.get("book") or "").stem for chain in self.chains.load()}
+            stems.discard("")
+            hidden = [path for path in files
+                      if (part := PART_ARCHIVE.match(path.name)) and part.group("stem") in stems]
+            if hidden:
+                files = [path for path in files if path not in hidden]
+                parts_note = (f'<div class="muted" style="margin:0 0 8px">Архивы частей '
+                              f'({len(hidden)}) не дублируются: они в плашке своей книги на «Сборках».</div>')
         page = clamp_page(_int(self.param(page_key) or "1", 1), len(files))
         busy = self.books_in_use() if kind == "books" else set()
         rows = []
@@ -1148,7 +1175,7 @@ class WebApp:
                     f'{"Ничего не нашлось." if search else "Папка пуста."}</td></tr>']
         hint = "поиск по названию книги" if kind == "books" else "поиск по названию архива"
         return (f'<div class="card" id="list-{kind}"><h2>{title}</h2>'
-                + search_box(kind, key, page_key, search, hint)
+                + search_box(kind, key, page_key, search, hint) + parts_note
                 + '<div class="list-body"><table>'
                 f'<tr><th>Файл</th><th>Размер</th><th>Изменён</th><th></th></tr>'
                 + "\n".join(rows) + "</table>"
