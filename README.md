@@ -1,5 +1,7 @@
 # qwen-colab-book-gen
 
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-EA4AAA?logo=github&logoColor=white)](https://github.com/sponsors/davnozdu)
+
 Telegram-бот в Docker: присылаете ему EPUB — он запускает сборку аудиокниги через
 **Google Colab CLI** в фоне, пишет о каждой стадии и в конце отдаёт архив и ссылки на Google Drive.
 
@@ -281,3 +283,13 @@ root; если хотите видеть их своими, запускайте
 | «Service Unavailable» / «too many assignments» | Colab не выдаёт ускоритель: обёртка сама повторяет запросы с паузами, а если лимит исчерпан — придётся подождать или сменить аккаунт через `/login`. |
 | «Машину получить не удалось» | То же: свободных T4 нет. Попробуйте позже или `GPU=L4`. |
 | Нужно поменять аккаунт Google | `/login` заново: старый `token.json` можно предварительно переименовать в `config/colab-cli/`. |
+
+## Поддержать проект
+
+Проект делается один, в свободное время и бесплатно. Если он сэкономил вам время —
+можно отблагодарить:
+
+- **GitHub Sponsors**: https://github.com/sponsors/davnozdu — разово или ежемесячно
+- **PayPal**: https://paypal.me/davnozdu
+
+[![Sponsor](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-EA4AAA?logo=github&logoColor=white)](https://github.com/sponsors/davnozdu)
